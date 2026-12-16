@@ -1,0 +1,15 @@
+# Dependencies & Build Output
+node_modules/
+dist/
+.vite/
+
+# Blender temporary/backup files (Python generator scripts stay in repo)
+blender_scripts/__pycache__/
+*.blend
+*.blend1
+*.blend2
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Klassenraum 3D">
+    <title>Klassenraum-Planer 3D · Blender Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            margin: 0;
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            overscroll-behavior: none;
+            background: #e2e8f0;
+        }
+        #board-draw-canvas {
+            touch-action: none;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #canvas-container canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #name-labels-layer, #measure-labels-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 10;
+        }
+        .student-label {
+            position: absolute;
+            top: 0;
+            left: 0;
+            will-change: transform, opacity;
+            background: rgba(15, 23, 42, 0.88);
+            color: #f8fafc;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.28);
+            border: 1px solid rgba(255,255,255,0.22);
+            pointer-events: none;
+        }
+        .measure-label {
+            position: absolute;
+            top: 0;
+            left: 0;
+            will-change: transform, opacity;
+            background: rgba(234, 88, 12, 0.94);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 8px;
+            white-space: nowrap;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+            border: 1px solid rgba(255,255,255,0.35);
+            pointer-events: none;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="h-[100dvh] w-screen flex flex-col bg-slate-100 text-slate-800">
+
+    <!-- LOADING OVERLAY -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 bg-slate-900/85 backdrop-blur-md flex flex-col items-center justify-center text-white gap-4 transition-opacity duration-300">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center font-bold text-lg shadow-xl">3D</div>
+        <div class="text-center">
+            <h2 class="text-base font-bold tracking-tight">Klassenraum-Planer 3D wird geladen…</h2>
+            <p id="loading-status" class="text-xs text-slate-300 mt-1">Lade Blender-Modelle & PBR-Materialien…</p>
+        </div>
+        <div class="w-64 h-2 bg-slate-700 rounded-full overflow-hidden">
+            <div id="loading-bar" class="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-150" style="width: 5%"></div>
+        </div>
+    </div>
+
+    <!-- OBERE TOOLBAR -->
+    <header class="h-14 bg-white/95 backdrop-blur border-b border-slate-200 px-2 flex items-center justify-between gap-1.5 shrink-0 z-30 shadow-sm">
+        <div class="flex items-center gap-1.5 shrink-0">
+            <!-- Menü / Seitenleiste ein-/ausklappen (ideal für iPad) -->
+            <button id="btn-sidebar-toggle" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition shrink-0" title="Menü ein-/ausblenden">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white hidden sm:flex items-center justify-center font-bold text-sm shadow-sm shrink-0">3D</div>
+            <div class="leading-tight hidden xl:block">
+                <h1 class="text-sm font-bold text-slate-800 whitespace-nowrap">Klassenraum-Planer 3D</h1>
+                <p class="text-[11px] text-slate-500 whitespace-nowrap">75 m² · 7,5 × 10,0 m · Blender PBR</p>
+            </div>
+        </div>
+
+        <!-- Kamera-Perspektiven (auf iPad horizontal wischbar) -->
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar py-1 shrink min-w-0">
+            <button data-cam="bird" class="cam-btn px-2 py-1.5 text-[11px] font-medium rounded-lg bg-slate-100 hover:bg-amber-50 hover:text-amber-700 transition whitespace-nowrap">Vogelperspektive</button>
+            <button data-cam="top" class="cam-btn px-2 py-1.5 text-[11px] font-medium rounded-lg bg-slate-100 hover:bg-amber-50 hover:text-amber-700 transition whitespace-nowrap">Grundriss</button>
+            <button data-cam="teacher" class="cam-btn px-2 py-1.5 text-[11px] font-medium rounded-lg bg-slate-100 hover:bg-amber-50 hover:text-amber-700 transition whitespace-nowrap">Lehrersicht</button>
+            <button data-cam="student" class="cam-btn px-2 py-1.5 text-[11px] font-medium rounded-lg bg-slate-100 hover:bg-amber-50 hover:text-amber-700 transition whitespace-nowrap">Schülersicht</button>
+            <button data-cam="shelves" class="cam-btn px-2 py-1.5 text-[11px] font-medium rounded-lg bg-slate-100 hover:bg-amber-50 hover:text-amber-700 transition whitespace-nowrap">Regalwand</button>
+        </div>
+
+        <!-- Werkzeuge, Undo/Redo, Raster, Maßband, Mehrfach, Modus -->
+        <div class="flex items-center gap-1 shrink-0">
+            <!-- Undo / Redo (auch auf iPad immer sichtbar) -->
+            <div class="flex items-center bg-slate-100 rounded-xl p-0.5 gap-0.5 shrink-0">
+                <button id="btn-undo" class="p-1.5 rounded-lg hover:bg-white hover:text-blue-700 disabled:opacity-35 transition" title="Rückgängig (Strg+Z)" disabled>
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 015 5v2M3 10l5-5M3 10l5 5"/></svg>
+                </button>
+                <button id="btn-redo" class="p-1.5 rounded-lg hover:bg-white hover:text-blue-700 disabled:opacity-35 transition" title="Wiederholen (Strg+Y)" disabled>
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a5 5 0 00-5 5v2M21 10l-5-5M21 10l-5 5"/></svg>
+                </button>
+            </div>
+
+            <!-- Raster-Snapping -->
+            <select id="grid-snap-select" class="hidden md:inline-block h-7 text-[11px] font-medium rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200/70 px-2 py-0 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer whitespace-nowrap shrink-0" title="Raster-Snapping & Bodenraster">
+                <option value="0">Raster: Aus</option>
+                <option value="0.05">5 cm</option>
+                <option value="0.10">10 cm</option>
+            </select>
+
+            <!-- Maßband-Tool (Taste M) -->
+            <button id="btn-measure-toggle" class="px-2 py-1.5 text-[11px] font-semibold rounded-xl bg-slate-100 hover:bg-orange-50 hover:text-orange-700 text-slate-700 transition flex items-center gap-1 whitespace-nowrap shrink-0" title="Maßband-Tool (Taste M): 2 Punkte anklicken zum Messen">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7l4-4 14 14-4 4L3 7zm6 2l2-2m2 6l2-2m-6-2l1-1"/></svg>
+                <span class="hidden lg:inline">Maßband</span>
+            </button>
+
+            <!-- Mehrfachauswahl-Toggle (für iPad/Touch ohne Shift-Taste) -->
+            <button id="btn-multiselect-toggle" class="px-2 py-1.5 text-[11px] font-semibold rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 transition flex items-center gap-1 whitespace-nowrap shrink-0" title="Mehrfachauswahl ein/aus (Tippen zum Hinzufügen)">
+                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span class="hidden md:inline">Mehrfach</span>
+            </button>
+
+            <!-- Bearbeiten / Kamera Modus Umschalter (Hotkey X) -->
+            <button id="btn-mode-toggle" class="px-2.5 py-1.5 text-[11px] font-semibold rounded-xl flex items-center gap-1.5 transition shadow-sm bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap shrink-0" title="Umschalten mit Taste X">
+                <span id="mode-dot" class="w-2 h-2 rounded-full bg-emerald-300 shrink-0"></span>
+                <span id="mode-label">Bearbeiten</span>
+            </button>
+
+            <!-- Schülernamen ein/aus -->
+            <button id="btn-names-toggle" class="px-2.5 py-1.5 text-xs font-medium rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition hidden xl:inline-flex items-center gap-1" title="Schülernamen anzeigen/ausblenden">
+                <span>Namen: An</span>
+            </button>
+
+            <!-- Sitzplan-Übersicht -->
+            <button id="btn-seating" class="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition" title="Sitzplan verwalten">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </button>
+
+            <!-- Screenshot -->
+            <button id="btn-screenshot" class="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition" title="Screenshot (PNG)">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </button>
+
+            <!-- Export / Import -->
+            <button id="btn-export" class="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition hidden md:inline-flex" title="Raumplan speichern (JSON)">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            </button>
+            <label class="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer hidden md:inline-flex" title="Raumplan laden (JSON)">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                <input id="import-plan-input" type="file" accept=".json" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <!-- HAUPTBEREICH -->
+    <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+        <!-- Backdrop für Mobile/iPad-Menü -->
+        <div id="sidebar-backdrop" class="hidden fixed inset-0 top-14 bg-slate-900/30 z-20 lg:hidden"></div>
+
+        <!-- LINKE SEITENLEISTE (auf Desktop angedockt, auf iPad Portrait ein-/ausklappbarer Drawer) -->
+        <aside id="left-sidebar" class="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 z-30 shadow-lg lg:shadow-sm absolute lg:relative inset-y-0 left-0 transition-transform duration-200 -translate-x-full lg:translate-x-0">
+            <!-- Tabs -->
+            <div class="grid grid-cols-4 border-b border-slate-200 p-1 gap-1 bg-slate-50">
+                <button data-tab="furniture" class="tab-btn py-1.5 text-[11px] font-semibold rounded-lg bg-white text-blue-700 shadow-sm">Möbel</button>
+                <button data-tab="posters" class="tab-btn py-1.5 text-[11px] font-semibold rounded-lg text-slate-600 hover:bg-white/70">Plakate</button>
+                <button data-tab="presets" class="tab-btn py-1.5 text-[11px] font-semibold rounded-lg text-slate-600 hover:bg-white/70">Vorlagen</button>
+                <button data-tab="room" class="tab-btn py-1.5 text-[11px] font-semibold rounded-lg text-slate-600 hover:bg-white/70">Raum</button>
+            </div>
+
+            <!-- TAB 1: MÖBEL & OBJEKTE -->
+            <div id="tab-furniture" class="tab-panel flex-1 overflow-y-auto p-3 space-y-4">
+                <div class="space-y-1.5">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Tische & Stühle</h3>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-add="student_desk" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Schülertisch<span class="block text-[10px] text-slate-400">75×65 cm</span></button>
+                        <button data-add="student_chair" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Schülerstuhl<span class="block text-[10px] text-slate-400">Freischwinger</span></button>
+                        <button data-add="teacher_desk" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Lehrerpult<span class="block text-[10px] text-slate-400">120×70 cm</span></button>
+                        <button data-add="station_table" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Stationentisch<span class="block text-[10px] text-slate-400">140×70 cm</span></button>
+                        <button data-add="round_table" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Rundtisch<span class="block text-[10px] text-slate-400">Ø 110 cm</span></button>
+                        <button data-add="standing_desk" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Stehtisch<span class="block text-[10px] text-slate-400">Höhe 105 cm</span></button>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Technik & Geräte</h3>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-add="laptop" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Laptop<span class="block text-[10px] text-slate-400">Tisch / Bank</span></button>
+                        <button data-add="ipad" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">iPad / Tablet<span class="block text-[10px] text-slate-400">Tisch / Bank</span></button>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Regal & Material</h3>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-add="folder_set" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Ordner-Set<span class="block text-[10px] text-slate-400">Regal / Tisch</span></button>
+                        <button data-add="book_stack" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Bücherstapel<span class="block text-[10px] text-slate-400">Regal / Tisch</span></button>
+                        <button data-add="storage_box" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium col-span-2">Aufbewahrungskiste<span class="block text-[10px] text-slate-400">Regal / Raum</span></button>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Atmosphäre & Lernzonen</h3>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-add="plant_large" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Pflanze groß<span class="block text-[10px] text-slate-400">Größe regelbar</span></button>
+                        <button data-add="plant_small" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Pflanze klein<span class="block text-[10px] text-slate-400">Tisch / Bank</span></button>
+                        <button data-add="beanbag" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Sitzsack<span class="block text-[10px] text-slate-400">Leseecke</span></button>
+                        <button data-add="stool" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Hocker<span class="block text-[10px] text-slate-400">Flexibel</span></button>
+                        <button data-add="rug" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Teppich<span class="block text-[10px] text-slate-400">200×140 cm</span></button>
+                        <button data-add="cart" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Rollwagen<span class="block text-[10px] text-slate-400">Material</span></button>
+                        <button data-add="divider" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Raumteiler<span class="block text-[10px] text-slate-400">Akustik</span></button>
+                        <button data-add="bin_paper" class="add-btn p-2 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition text-xs font-medium">Papiermüll<span class="block text-[10px] text-slate-400">Rechteckig</span></button>
+                    </div>
+                </div>
+
+                <!-- Globale Farbpalette -->
+                <div class="pt-2 border-t border-slate-200 space-y-2">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Farbpalette (Global)</h3>
+                    <select id="global-color-target" class="w-full text-xs rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="chairs">Alle Stühle</option>
+                        <option value="stool">Alle Hocker</option>
+                        <option value="beanbag">Alle Sitzsäcke</option>
+                        <option value="rug">Alle Teppiche</option>
+                        <option value="divider">Alle Raumteiler</option>
+                        <option value="plants">Alle Blumentöpfe</option>
+                        <option value="laptop">Alle Laptops</option>
+                        <option value="ipad">Alle iPads / Tablets</option>
+                        <option value="bins">Alle Mülleimer</option>
+                        <option value="storage">Ordner, Bücher & Kisten</option>
+                        <option value="all">Alles Färbbare</option>
+                    </select>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <button data-gcolor="#1d4ed8" class="gcolor-btn w-6 h-6 rounded-full bg-blue-700 border-2 border-white shadow hover:scale-110 transition" title="Schulblau"></button>
+                        <button data-gcolor="#0f766e" class="gcolor-btn w-6 h-6 rounded-full bg-teal-700 border-2 border-white shadow hover:scale-110 transition" title="Petrol"></button>
+                        <button data-gcolor="#15803d" class="gcolor-btn w-6 h-6 rounded-full bg-green-700 border-2 border-white shadow hover:scale-110 transition" title="Grün"></button>
+                        <button data-gcolor="#b91c1c" class="gcolor-btn w-6 h-6 rounded-full bg-red-700 border-2 border-white shadow hover:scale-110 transition" title="Rot"></button>
+                        <button data-gcolor="#d97706" class="gcolor-btn w-6 h-6 rounded-full bg-amber-600 border-2 border-white shadow hover:scale-110 transition" title="Senfgelb"></button>
+                        <button data-gcolor="#7c3aed" class="gcolor-btn w-6 h-6 rounded-full bg-violet-600 border-2 border-white shadow hover:scale-110 transition" title="Violett"></button>
+                        <button data-gcolor="#334155" class="gcolor-btn w-6 h-6 rounded-full bg-slate-700 border-2 border-white shadow hover:scale-110 transition" title="Anthrazit"></button>
+                        <button data-gcolor="#f8fafc" class="gcolor-btn w-6 h-6 rounded-full bg-slate-50 border-2 border-slate-300 shadow hover:scale-110 transition" title="Weiß"></button>
+                        <input id="global-color-picker" type="color" value="#1d4ed8" class="w-6 h-6 rounded-full cursor-pointer border border-slate-300" title="Eigene Farbe wählen">
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: PLAKATE & BILDER -->
+            <div id="tab-posters" class="tab-panel hidden flex-1 overflow-y-auto p-3 space-y-3">
+                <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Neues Plakat / Bild</h3>
+                <div class="space-y-2">
+                    <label class="block text-xs font-medium text-slate-600">Wand / Fläche</label>
+                    <select id="poster-wall" class="w-full text-xs rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white">
+                        <option value="front">Vorderwand (Beamer/Pult)</option>
+                        <option value="back">Rückwand (Backstein)</option>
+                        <option value="right">Rechte Wand / Pinnwand</option>
+                        <option value="floor">Boden (aufkleben)</option>
+                    </select>
+
+                    <label class="block text-xs font-medium text-slate-600">Form</label>
+                    <select id="poster-shape" class="w-full text-xs rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white">
+                        <option value="rect">Rechteck</option>
+                        <option value="rounded">Abgerundet</option>
+                        <option value="circle">Kreis / Oval</option>
+                        <option value="triangle">Dreieck</option>
+                        <option value="star">Stern</option>
+                        <option value="arrow">Pfeil</option>
+                        <option value="hexagon">Sechseck</option>
+                    </select>
+
+                    <label class="block text-xs font-medium text-slate-600">Format (DIN oder eigene cm)</label>
+                    <div class="grid grid-cols-4 gap-1">
+                        <button data-din="21,30" class="din-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-100 font-medium">A4</button>
+                        <button data-din="30,42" class="din-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-100 font-medium">A3</button>
+                        <button data-din="42,59" class="din-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-100 font-medium">A2</button>
+                        <button data-din="59,84" class="din-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-100 font-medium">A1</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <span class="text-[10px] text-slate-500">Breite (cm)</span>
+                            <input id="poster-w" type="number" value="60" min="15" max="300" class="w-full text-xs rounded-lg border border-slate-300 px-2 py-1">
+                        </div>
+                        <div>
+                            <span class="text-[10px] text-slate-500">Höhe (cm)</span>
+                            <input id="poster-h" type="number" value="85" min="15" max="220" class="w-full text-xs rounded-lg border border-slate-300 px-2 py-1">
+                        </div>
+                    </div>
+
+                    <label class="block text-xs font-medium text-slate-600">Titel / Text</label>
+                    <input id="poster-text" type="text" value="Klassenregeln" placeholder="Beschriftung..." class="w-full text-xs rounded-lg border border-slate-300 px-2.5 py-1.5">
+
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-600">Hintergrundfarbe</span>
+                        <input id="poster-bg" type="color" value="#fef3c7" class="w-8 h-6 rounded cursor-pointer border border-slate-300">
+                    </div>
+
+                    <label class="block text-xs font-medium text-slate-600">Eigenes Bild (JPG / PNG)</label>
+                    <input id="poster-file" type="file" accept="image/*" class="w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+
+                    <button id="btn-create-poster" class="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">Plakat aufhängen</button>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200">
+                    <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Aufgehängte Plakate</h4>
+                    <div id="poster-list" class="space-y-1 text-xs text-slate-500">Noch keine Plakate.</div>
+                </div>
+            </div>
+
+            <!-- TAB 3: VORLAGEN / PRESETS -->
+            <div id="tab-presets" class="tab-panel hidden flex-1 overflow-y-auto p-3 space-y-2">
+                <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Sitzordnungs-Vorlagen</h3>
+                <p class="text-[11px] text-slate-500">Ordnet die 30 Schülertische & Stühle sofort neu an (Namen bleiben erhalten).</p>
+                <button data-preset="standard" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">Standard (3×5 Zweierreihen)</div>
+                    <div class="text-[10px] text-slate-500">Klassische Aufstellung für 30 Kinder</div>
+                </button>
+                <button data-preset="groups" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">Gruppentische (5×6er Inseln)</div>
+                    <div class="text-[10px] text-slate-500">Ideal für Gruppenarbeit & Projekte</div>
+                </button>
+                <button data-preset="u_shape" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">U-Form (Doppel-U)</div>
+                    <div class="text-[10px] text-slate-500">Perfekt für Diskussionen & Plenum</div>
+                </button>
+                <button data-preset="exam" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">Prüfungsaufstellung</div>
+                    <div class="text-[10px] text-slate-500">Einzelplätze mit großem Abstand</div>
+                </button>
+                <button data-preset="circle" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">Stuhlkreis</div>
+                    <div class="text-[10px] text-slate-500">Stühle im Kreis, Tische am Rand</div>
+                </button>
+                <button data-preset="stations" class="preset-btn w-full p-2.5 text-left rounded-xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 transition">
+                    <div class="text-xs font-semibold">Stationenlernen</div>
+                    <div class="text-[10px] text-slate-500">6 Lernstationen im Raum verteilt</div>
+                </button>
+            </div>
+
+            <!-- TAB 4: RAUM, WHITEBOARDS & MESSUNGEN -->
+            <div id="tab-room" class="tab-panel hidden flex-1 overflow-y-auto p-3 space-y-3">
+                <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Whiteboards beschriften</h3>
+                <div class="space-y-1.5">
+                    <button data-board="wb_front" class="board-open-btn w-full px-3 py-2 text-left text-xs font-medium rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">Whiteboard vorne (120×120 cm)</button>
+                    <button data-board="wb_beamer" class="board-open-btn w-full px-3 py-2 text-left text-xs font-medium rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">Beamer-Projektionsfläche</button>
+                    <button data-board="wb_back" class="board-open-btn w-full px-3 py-2 text-left text-xs font-medium rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">Großes Whiteboard hinten (4×1,2 m)</button>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200 space-y-2">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">4 Schiebe-Boards (Regalwand)</h3>
+                    <div id="sliding-boards-controls" class="space-y-2"></div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Messlinien</h3>
+                        <button id="btn-clear-measures" class="text-[10px] font-semibold text-orange-600 hover:text-orange-700">Alle löschen</button>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Maßband aktivieren & 2 Punkte im Raum antippen, um Gangbreiten oder Abstände zu messen.</p>
+                </div>
+
+                <!-- Kompakt-Optionen für iPad / kleine Displays -->
+                <div class="pt-2 border-t border-slate-200 space-y-2">
+                    <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ansicht & Datei</h3>
+                    <button id="btn-names-toggle-side" class="w-full py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 text-left transition">Schülernamen: An</button>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button id="btn-export-side" class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-semibold text-slate-700 transition">Plan sichern</button>
+                        <label class="py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-xs font-semibold text-slate-700 text-center cursor-pointer transition">
+                            Plan laden
+                            <input id="import-plan-input-side" type="file" accept=".json" class="hidden">
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 3D VIEWPORT -->
+        <main class="flex-1 relative min-w-0 bg-slate-200">
+            <div id="canvas-container"></div>
+            <div id="name-labels-layer"></div>
+            <div id="measure-labels-layer"></div>
+
+            <!-- Maßband-Banner wenn aktiv -->
+            <div id="measure-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-orange-600 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow-lg">
+                <span id="measure-banner-text">Maßband aktiv: Startpunkt anklicken</span>
+                <button id="btn-clear-measures-banner" class="ml-1 px-2 py-0.5 rounded-md bg-white/20 hover:bg-white/30 text-[11px]">Leeren</button>
+                <button id="btn-exit-measure" class="px-2 py-0.5 rounded-md bg-slate-900/30 hover:bg-slate-900/50 text-[11px]">Beenden (Esc)</button>
+            </div>
+
+            <!-- Kurze Bedienhilfe unten links (Desktop vs. Touch/iPad) -->
+            <div id="hint-desktop" class="absolute bottom-3 left-3 z-20 pointer-events-none hidden lg:flex items-center gap-2 bg-white/88 backdrop-blur px-3 py-1.5 rounded-xl border border-slate-200/80 text-[11px] text-slate-600 shadow-sm">
+                <span><strong class="text-slate-800">X</strong> Modus</span>
+                <span class="text-slate-300">|</span>
+                <span><strong class="text-slate-800">M</strong> Maßband</span>
+                <span class="text-slate-300">|</span>
+                <span><strong class="text-slate-800">Shift+Klick</strong> Mehrfach</span>
+                <span class="text-slate-300">|</span>
+                <span><strong class="text-slate-800">R</strong> Drehen</span>
+                <span class="text-slate-300">|</span>
+                <span><strong class="text-slate-800">Strg+Z</strong> Rückgängig</span>
+                <span class="text-slate-300">|</span>
+                <span><strong class="text-slate-800">Entf</strong> Löschen</span>
+            </div>
+            <div id="hint-touch" class="absolute bottom-3 left-3 z-20 pointer-events-none flex lg:hidden items-center gap-1.5 bg-white/88 backdrop-blur px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-[11px] text-slate-600 shadow-sm">
+                <span><strong class="text-slate-800">1 Finger</strong> Bewegen</span>
+                <span class="text-slate-300">·</span>
+                <span><strong class="text-slate-800">2 Finger</strong> Zoom & Schwenk</span>
+            </div>
+
+            <!-- Toast-Benachrichtigung -->
+            <div id="toast" class="absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-slate-900/90 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"></div>
+        </main>
+
+        <!-- RECHTER INSPEKTOR (auf iPad schwebendes Panel rechts, damit der 3D-Raum nicht gequetscht wird) -->
+        <aside id="inspector-panel" class="hidden w-64 bg-white/95 backdrop-blur border-l border-slate-200 p-3 flex flex-col gap-3 shrink-0 z-30 overflow-y-auto shadow-2xl lg:shadow-sm absolute lg:relative inset-y-0 right-0">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 id="insp-title" class="text-xs font-bold text-slate-800 truncate">Auswahl</h2>
+                <button id="btn-insp-close" class="text-slate-400 hover:text-slate-700 text-sm px-1">&times;</button>
+            </div>
+
+            <!-- Position Info (Live cm) -->
+            <div id="insp-pos-info" class="text-[11px] text-slate-500 bg-slate-50 rounded-lg px-2.5 py-1.5 flex justify-between">
+                <span>Position</span>
+                <span id="insp-pos-val" class="font-mono font-semibold text-slate-700">0,00 · 0,00 m</span>
+            </div>
+
+            <!-- Rotation -->
+            <div id="insp-rot-section" class="space-y-1.5">
+                <div class="flex justify-between text-[11px] text-slate-500">
+                    <span>Drehung</span>
+                    <span id="insp-rot-val" class="font-semibold text-slate-700">0°</span>
+                </div>
+                <input id="insp-rot-slider" type="range" min="-180" max="180" value="0" class="w-full accent-blue-600">
+                <div class="grid grid-cols-3 gap-1">
+                    <button data-rot="-45" class="rot-step-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">-45°</button>
+                    <button data-rot="45" class="rot-step-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">+45°</button>
+                    <button data-rot="90" class="rot-step-btn py-1 text-[11px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">+90°</button>
+                </div>
+            </div>
+
+            <!-- Höhe (Pflanzen, Laptops, iPads, Regal-Material) -->
+            <div id="insp-height-section" class="hidden space-y-1.5 pt-2 border-t border-slate-100">
+                <div class="flex justify-between text-[11px] text-slate-500">
+                    <span>Abstellhöhe</span>
+                    <span id="insp-height-val" class="font-semibold text-slate-700">0 cm</span>
+                </div>
+                <input id="insp-height-slider" type="range" min="0" max="170" value="0" class="w-full accent-blue-600">
+                <div class="grid grid-cols-3 gap-1">
+                    <button data-h="0" class="h-preset-btn py-1 text-[10px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">Boden</button>
+                    <button data-h="0.74" class="h-preset-btn py-1 text-[10px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">Tisch</button>
+                    <button data-h="0.92" class="h-preset-btn py-1 text-[10px] rounded-lg bg-slate-100 hover:bg-blue-50 font-medium">Fensterbank</button>
+                </div>
+                <div class="grid grid-cols-5 gap-1 pt-0.5">
+                    <button data-h="0.085" class="h-preset-btn py-1 text-[10px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium" title="Regalfach 1 (unten)">R1</button>
+                    <button data-h="0.455" class="h-preset-btn py-1 text-[10px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium" title="Regalfach 2">R2</button>
+                    <button data-h="0.815" class="h-preset-btn py-1 text-[10px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium" title="Regalfach 3">R3</button>
+                    <button data-h="1.215" class="h-preset-btn py-1 text-[10px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium" title="Regalfach 4">R4</button>
+                    <button data-h="1.615" class="h-preset-btn py-1 text-[10px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium" title="Regalfach 5 (oben)">R5</button>
+                </div>
+            </div>
+
+            <!-- Pflanzengröße -->
+            <div id="insp-scale-section" class="hidden space-y-1.5 pt-2 border-t border-slate-100">
+                <div class="flex justify-between text-[11px] text-slate-500">
+                    <span>Pflanzengröße</span>
+                    <span id="insp-scale-val" class="font-semibold text-slate-700">100%</span>
+                </div>
+                <input id="insp-scale-slider" type="range" min="40" max="180" value="100" class="w-full accent-emerald-600">
+            </div>
+
+            <!-- Laptops / iPads auf allen Tischen verteilen -->
+            <div id="insp-distribute-section" class="hidden pt-2 border-t border-slate-100">
+                <button id="btn-distribute" class="w-full py-2 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">
+                    Auf allen Tischen verteilen
+                </button>
+            </div>
+
+            <!-- Schülername (nur bei Stuhl) -->
+            <div id="insp-name-section" class="hidden space-y-1.5 pt-2 border-t border-slate-100">
+                <label class="text-[11px] font-medium text-slate-600">Schülername (Sitzplan)</label>
+                <input id="insp-student-name" type="text" placeholder="Name eingeben..." class="w-full text-xs rounded-xl border border-slate-300 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <!-- Farbe -->
+            <div id="insp-color-section" class="hidden space-y-1.5 pt-2 border-t border-slate-100">
+                <span class="text-[11px] text-slate-500">Farbe anpassen</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button data-scolor="#1d4ed8" class="scolor-btn w-6 h-6 rounded-full bg-blue-700 border-2 border-white shadow"></button>
+                    <button data-scolor="#0f766e" class="scolor-btn w-6 h-6 rounded-full bg-teal-700 border-2 border-white shadow"></button>
+                    <button data-scolor="#15803d" class="scolor-btn w-6 h-6 rounded-full bg-green-700 border-2 border-white shadow"></button>
+                    <button data-scolor="#b91c1c" class="scolor-btn w-6 h-6 rounded-full bg-red-700 border-2 border-white shadow"></button>
+                    <button data-scolor="#d97706" class="scolor-btn w-6 h-6 rounded-full bg-amber-600 border-2 border-white shadow"></button>
+                    <button data-scolor="#7c3aed" class="scolor-btn w-6 h-6 rounded-full bg-violet-600 border-2 border-white shadow"></button>
+                    <button data-scolor="#334155" class="scolor-btn w-6 h-6 rounded-full bg-slate-700 border-2 border-white shadow"></button>
+                    <input id="insp-color-picker" type="color" value="#1d4ed8" class="w-6 h-6 rounded-full cursor-pointer border border-slate-300">
+                </div>
+            </div>
+
+            <!-- Plakat-Maße & Form -->
+            <div id="insp-poster-section" class="hidden space-y-2 pt-2 border-t border-slate-100">
+                <div>
+                    <span class="text-[10px] text-slate-500">Form</span>
+                    <select id="insp-poster-shape" class="w-full text-xs rounded-lg border border-slate-300 px-2 py-1 bg-white mt-0.5">
+                        <option value="rect">Rechteck</option>
+                        <option value="rounded">Abgerundet</option>
+                        <option value="circle">Kreis / Oval</option>
+                        <option value="triangle">Dreieck</option>
+                        <option value="star">Stern</option>
+                        <option value="arrow">Pfeil</option>
+                        <option value="hexagon">Sechseck</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <div>
+                        <span class="text-[10px] text-slate-500">Breite (cm)</span>
+                        <input id="insp-poster-w" type="number" min="15" max="300" class="w-full text-xs rounded-lg border border-slate-300 px-2 py-1">
+                    </div>
+                    <div>
+                        <span class="text-[10px] text-slate-500">Höhe (cm)</span>
+                        <input id="insp-poster-h" type="number" min="15" max="220" class="w-full text-xs rounded-lg border border-slate-300 px-2 py-1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Aktionen -->
+            <div class="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 mt-auto">
+                <button id="insp-dup-btn" class="py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">Duplizieren</button>
+                <button id="insp-del-btn" class="py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600 transition">Entfernen</button>
+            </div>
+        </aside>
+    </div>
+
+    <!-- MODAL: WHITEBOARD-EDITOR -->
+    <div id="board-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <h3 id="board-modal-title" class="text-sm font-bold text-slate-800">Whiteboard beschriften</h3>
+                <button id="btn-board-close-x" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2">&times;</button>
+            </div>
+            <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2 flex-wrap">
+                <button id="tool-pen" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-600 text-white">Stift</button>
+                <button id="tool-eraser" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700">Radierer</button>
+                <input id="board-pen-color" type="color" value="#0f172a" class="w-7 h-7 rounded cursor-pointer border border-slate-300">
+                <input id="board-pen-size" type="range" min="2" max="24" value="5" class="w-20 accent-blue-600" title="Strichstärke">
+                <div class="flex items-center gap-1 ml-auto">
+                    <input id="board-text-input" type="text" placeholder="Text einfügen..." class="text-xs rounded-lg border border-slate-300 px-2 py-1 w-36">
+                    <button id="btn-board-add-text" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-800 text-white hover:bg-slate-700">+ Text</button>
+                    <button id="btn-board-clear" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-red-50 text-red-600 hover:bg-red-100">Leeren</button>
+                </div>
+            </div>
+            <div class="p-4 bg-slate-200 flex items-center justify-center overflow-auto">
+                <canvas id="board-draw-canvas" class="bg-white rounded-lg shadow-inner cursor-crosshair max-w-full max-h-[55vh]"></canvas>
+            </div>
+            <div class="px-4 py-3 border-t border-slate-200 flex justify-end gap-2">
+                <button id="btn-board-apply" class="px-4 py-1.5 text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700">Übernehmen & Schließen</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: SITZPLAN-ÜBERSICHT -->
+    <div id="seating-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[80vh] flex flex-col overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="text-sm font-bold text-slate-800">Sitzplan & Schülernamen</h3>
+                <button id="btn-seating-close" class="text-slate-400 hover:text-slate-700 text-lg font-bold px-2">&times;</button>
+            </div>
+            <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+                <button id="btn-seating-shuffle" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700">Zufällig mischen</button>
+                <button id="btn-seating-clear" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-red-50 text-red-600 hover:bg-red-100">Alle Namen löschen</button>
+            </div>
+            <div id="seating-list" class="p-4 overflow-y-auto grid grid-cols-2 gap-2"></div>
+        </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
